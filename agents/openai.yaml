@@ -1,0 +1,4 @@
+interface:
+  display_name: "组织荧光渗透分析"
+  short_description: "配对比较组织切片的荧光强度、表观渗透深度及图像质量检查"
+  default_prompt: "用 $tissue-fluorescence-penetration 分析我的组织切片，比较配对样本的荧光强度和渗透深度，输出带标注图片和深度曲线的报告。"
