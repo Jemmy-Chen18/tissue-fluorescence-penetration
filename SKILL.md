@@ -1,6 +1,6 @@
 ---
 name: tissue-fluorescence-penetration
-description: Quantify and compare fluorescence intensity, signal coverage, and apparent penetration depth in paired tissue-section fluorescence microscopy images. Use for 组织荧光渗透、组织穿透深度、FITC/DAPI、给药接触面、强度–距离剖面、paired PBS/treatment fields, and illustrated analysis reports.
+description: Quantify and compare fluorescence intensity, signal coverage, and apparent penetration depth in paired tissue-section fluorescence microscopy images. Use for 组织荧光渗透、组织穿透深度、FITC/DAPI、给药接触面、强度–距离剖面、paired PBS/treatment fields, stacked single-channel TIFF or cellSens VSI sections, fixed-threshold depth, section-thickness contrasts, donor-matched statistics and illustrated reports.
 ---
 
 # Tissue fluorescence penetration
@@ -14,4 +14,9 @@ Compare **intensity and distance independently**. Begin with the differences the
 5. **Interpret at the biological replicate level.** Pixels, tracks and fields from one specimen do not create independent replicates. Keep tracer sizes, anatomical strata and treatments separate unless the design justifies pooling. With one image per condition, report within-pair descriptive differences; if there are replicated biological pairs, aggregate nested fields by specimen first and choose an analysis for the actual pairing.
 6. **Deliver evidence.** Show matched channel images, tissue/edge and background overlays, intensity summaries, and profiles with coverage where supported. Put depth and intensity conclusions up front, with limitations adjacent. See [report guidance](references/report.md) for a complete illustrated report.
 
-Use [the manifest and commands](references/run.md) for the bundled local 2D analysis (scripts/analyze.py). It supports single-plane scalar BMP/TIFF/PNG and explicitly selected RGB components. Convert proprietary formats or isolate C/Z/T in Fiji/Bio-Formats with calibration retained; verify that any projection is appropriate to the requested endpoint. Fiji is optional for inspecting and tracing ROIs; the Python workflow is self-contained. Review the generated previews and audit warnings before interpreting CSVs or exporting a report.
+## Choose a workflow
+
+- For paired fields with a structural channel or independent tissue mask, use [paired fields](references/run.md) and `scripts/analyze.py`. This path reports the furthest supported qualifying bin. Label that endpoint explicitly.
+- For single-channel cross-sections, stacked tissue, fixed-threshold depth or donor-level repeated measures, use [stacked sections and statistics](references/sections.md) and `scripts/sections.py`. Establish the anatomical side from experimental orientation and review the trace. If unresolved, mark the strip unavailable. With only tracer-based landmarks, call all distances provisional. Use a single calibration, display mapping and threshold across a comparable batch. Compare groups at matched thickness first, then thickness within each group. Keep donor IDs independent of stack positions.
+- For proprietary formats outside the supported VSI subset, isolate one calibrated linear XY plane per acquisition with a suitable reader. Record channel and series, Z/T selection and any projection. Keep raw images, manifests, paths, derived tables and reports outside the skill directory.
+- Before interpreting a paired analysis, verify the assignment unit, possible slide effects and whether position and donor are confounded. Report the exact matched set, sensitivity to missing donors, biological n and uncertainty. Plan follow-up studies around a biologically meaningful effect and measured repeatability. Avoid selecting thresholds or sections to maximize significance.

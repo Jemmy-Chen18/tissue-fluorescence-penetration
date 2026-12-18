@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>接触面标注 · FITC</title>
+<style>
+*{box-sizing:border-box} body{margin:0;color:#163340;background:#eef3f6;font:14px/1.6 system-ui,sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{padding:12px 18px;background:#113346;color:white}strong{font-size:18px;margin-right:12px}
+button,.open,input,select,textarea{background:white;border:1px solid #bfced7;color:#163340;border-radius:6px;padding:6px 9px;font:inherit;max-width:100%}
+button,.open{cursor:pointer}button:hover,.open:hover{border-color:#148068;background:#ecfffa}
+button:disabled{opacity:.45;cursor:auto}#save{margin-left:auto;background:#1f9386;color:white;border-color:#27ae99}
+main{display:grid;grid-template-columns:290px minmax(0,1fr);gap:12px;margin:12px}
+aside{padding:15px;background:white;border-radius:10px;max-height:calc(100vh - 90px);overflow:auto}
+section{min-width:0}fieldset{border:0;margin:0;padding:0;min-width:0}label{display:block}h3{font-size:14px;margin:12px 0 5px;color:#06685e}
+select,textarea{width:100%}input[type=number]{width:84px}textarea{resize:vertical}
+small,p{font-size:13px;color:#546777;margin:6px 0}hr{border:0;border-top:1px solid #dde7eb;margin:14px 0}
+#stage{background:#0a131b;height:calc(100vh - 174px);min-height:400px;overflow:auto;border-radius:8px;margin-top:8px}
+#plane{margin:auto;position:relative}img{width:100%;height:100%;display:block;user-select:none}svg{position:absolute;inset:0;cursor:crosshair;width:100%;height:100%}
+#hint{padding:22px;color:#e1eef3;overflow-wrap:anywhere}#state{color:#ffdc88}#pos{margin-left:auto}
+#check{color:#995419;overflow-wrap:anywhere}#check:empty{display:none}#file{margin-bottom:7px}
+[hidden]{display:none!important}
+@media(max-width:830px){main{grid-template-columns:1fr}aside{max-height:none}#stage{height:65vh}}
+</style>
+</head>
+<body>
+<header><strong>接触面标注</strong>
+<label class="open">1　载入 JSON<input type="file" id="json" accept=".json" hidden></label>
+<label class="open">2　多选原尺寸 PNG<input id="pics" type="file" accept=".png" multiple hidden></label>
+<span id="count"></span><span id="state"></span>
+<button id="save" disabled>下载 JSON 副本</button></header>
+<main>
+<aside>
+<fieldset id="fields" disabled>
+<b>扫描文件</b>
+<select id="file" aria-label="扫描文件"></select>
+<div class="row"><label><input id="include" type="checkbox"> 纳入分析</label>
+<button id="prev">上一张</button><button id="next">下一张</button></div>
+<h3>分组和切片</h3>
+<label>组号　<input type="number" id="group" min="1" step="1"></label>
+<p><label>切片厚度　<input type="number" id="thick" min="1" step="1"> µm</label></p>
+<hr>
+<h3>标注对象</h3>
+<select id="mode" aria-label="标注对象"></select>
+<div id="settings">
+<p>沿给药接触面顺序单击，选取至少 400 µm 长的段落，避开卷曲、断裂及两端。保证箭头指向本条组织内部。</p>
+<label>全图方向<select id="side"><option value="1">+1　沿描线朝右手侧</option><option value="-1">−1　沿描线朝左手侧</option></select></label>
+<p><button id="flip">反转当前线的点序</button></p>
+<label>可测上限　<input id="limit" type="number" min="300" max="2000" step="10"> µm</label>
+<p>建议 300–700 µm。连续组织不足 300 µm 时保留空线并注明原因。</p>
+<label>个体代号（配对时必填）<input id="donor" placeholder="独立于层位的匿名编号"></label><label>标本备注<textarea rows="2" id="flag" placeholder="局部裂隙、无法定位等"></textarea></label>
+</div>
+<p id="bgHelp" hidden>在无组织、无光晕的空白区依次点击矩形的两个对角。建议选 3 个互不重叠的背景框。按 Esc 取消第一个角。</p>
+<div class="row"><button id="pop">删除末项</button><button id="clear">清空当前对象</button></div>
+<p id="check" role="status"></p>
+</fieldset>
+<hr>
+<small>所有文件仅在本机打开。切图保留当前修改，关闭前请下载副本。重开时载入副本即可继续。</small>
+</aside>
+<section>
+<nav><button id="undo" disabled>撤销</button><button id="redo" disabled>重做</button>
+<button id="fit">适配</button><button id="minus">−</button><button id="plus">＋</button>
+<span id="scale"></span><label><input type="checkbox" id="show" checked> 标注</label><span id="pos"></span></nav>
+<div id="stage">
+<div id="hint">请载入清单和相应的「文件主名_gray.png」原尺寸底图。</div>
+<div id="plane" hidden><img id="photo" draggable="false" alt="切片灰度底图"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+</div>
+<p id="foot">箭头表示折线局部法线方向，长度仅作示意。实际路径请检查分析报告。坐标以原图左上角为原点，单位为像素。</p>
+</section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),svg=$('svg'),stage=$('stage'),plane=$('plane'),img=$('photo');
+let data=[],i=0,k=0,undo=[],redo=[],saved='',corner=null,src='',W=0,H=0,zoom=1;
+const pictures=new Map(),colors=['#51ebff','#ffb957','#e594ff'];
+const entry=()=>data[i], dirty=()=>data.length&&JSON.stringify(data)!==saved;
+function defaults(){return [1,2,3].map(sample=>({sample,xy_px:[],limit_um:700}))}
+function strips(m){return m.strips?.length?m.strips:defaults()}
+function active(m){return k<0?m.background_px||[]:strips(m)[k].xy_px}
+function snapshot(){return {i,k,text:JSON.stringify(entry())}}
+function edit(fn){
+ const m=entry(),old=snapshot();
+ if(!m.strips?.length)m.strips=defaults();
+ m.background_px??=[];m.side??=1;
+ fn(m,m.strips[k],active(m));
+ if(JSON.stringify(m)!==old.text){undo.push(old);redo=[]}
+ sync();
+}
+function restore(a,b){
+ if(corner){corner=null;sync();return}
+ if(!a.length)return;
+ const x=a.pop(),reload=i!==x.i;i=x.i;k=x.k;b.push(snapshot());data[i]=JSON.parse(x.text);
+ sync();if(reload)load();
+}
+function issues(m){
+ if(!m.include)return [];
+ const errs=[];
+ if(!Number.isInteger(m.group)||m.group<1||!Number.isInteger(m.section_um)||m.section_um<1)errs.push('请核对组别与厚度');
+ if(![1,-1].includes(m.side))errs.push('未设方向');
+ if(!m.background_px?.length)errs.push('缺背景框');
+ if(!m.strips?.some(s=>s.xy_px.length>=2))errs.push('没有可分析的描线');
+ for(const s of strips(m)){
+  const p=s.xy_px;
+  if(!p.length&&!s.flag?.trim())errs.push('S'+s.sample+' 待描线或注明缺失原因');
+  if(p.length===1||p.some(([x,y],j)=>j&&x===p[j-1][0]&&y===p[j-1][1]))errs.push('S'+s.sample+' 点不足或重复');
+  if(p.length&&!(Number.isInteger(s.limit_um)&&s.limit_um>=300&&s.limit_um<=2000&&s.limit_um%10===0))errs.push('S'+s.sample+' 上限无效');
+  if(p.some(([x,y])=>x<0||y<0||x>=m.width_px||y>=m.height_px))errs.push('S'+s.sample+' 越界');
+ }
+ if(m.background_px?.some(([x,y,u,v])=>x<0||y<0||u<=x||v<=y||u>m.width_px||v>m.height_px))errs.push('背景框越界或为空');
+ return errs;
+}
+function sync(){
+ const m=entry();if(!m)return;
+ $('fields').disabled=false;$('save').disabled=false;
+ $('file').replaceChildren(...data.map((r,j)=>new Option((r.include?(issues(r).length?'△ ':'✓ '):'略 ')+r.file,j)));
+ $('file').value=i;$('prev').disabled=!i;$('next').disabled=i===data.length-1;
+ $('include').checked=!!m.include;$('group').value=m.group||'';$('thick').value=m.section_um||'';
+ $('mode').replaceChildren(...strips(m).map((s,j)=>new Option('S'+s.sample+'　接触面 · '+s.xy_px.length+' 点',j)),new Option('背景框 · '+(m.background_px?.length||0)+' 个',-1));
+ $('mode').value=k;$('settings').hidden=k<0;$('bgHelp').hidden=k>=0;
+ if(k>=0){const s=strips(m)[k];$('side').value=m.side||1;$('limit').value=s.limit_um;$('flag').value=s.flag||'';$('donor').value=s.donor||'';$('flip').disabled=s.xy_px.length<2}
+ $('undo').disabled=!undo.length&&!corner;$('redo').disabled=!redo.length||!!corner;
+ $('pop').disabled=$('clear').disabled=!active(m).length;
+ $('check').textContent=corner?'再点一个对角，或按 Esc 取消':m.include?issues(m).join(' · '):'本图不纳入统计，已有标注仍保留。';
+ $('state').textContent=dirty()?'尚未下载修改':'';
+ $('count').textContent=data.filter(m=>pictures.has(nameOf(m))).length+'/'+data.length+' 张已匹配';
+ draw();
+}
+function go(j){if(!data[j])return;i=j;k=0;corner=null;sync();load()}
+const nameOf=m=>m.file.replace(/\.(?:vsi|tiff?)$/i,'_gray.png').normalize('NFC');
+function load(){
+ if(src)URL.revokeObjectURL(src);
+ W=H=0;plane.hidden=true;$('hint').hidden=false;$('scale').textContent=$('pos').textContent='';
+ const m=entry(),name=nameOf(m),f=pictures.get(name);
+ $('hint').textContent=f?'正在读取…':'待载入 '+name;
+ if(!f)return;
+ src=URL.createObjectURL(f);
+ img.onerror=()=>{$('hint').textContent='图片读取失败，请重新选择。'};
+ img.onload=()=>{
+  if((m.width_px&&m.width_px!==img.naturalWidth)||(m.height_px&&m.height_px!==img.naturalHeight)){
+   $('hint').textContent='尺寸与清单不符，已停止标注，请载入未缩放的底图。';return;
+  }
+  W=img.naturalWidth;H=img.naturalHeight;plane.hidden=false;$('hint').hidden=true;resize();
+ };
+ img.src=src;
+}
+function resize(z){
+ if(!W)return;
+ const x=(stage.scrollLeft+stage.clientWidth/2-plane.offsetLeft+stage.offsetLeft)/zoom;
+ const y=(stage.scrollTop+stage.clientHeight/2)/zoom;
+ zoom=z?Math.max(.025,Math.min(4,z)):Math.min((stage.clientWidth-2)/W,(stage.clientHeight-2)/H);
+ plane.style.width=W*zoom+'px';plane.style.height=H*zoom+'px';
+ if(z){stage.scrollLeft=x*zoom-stage.clientWidth/2;stage.scrollTop=y*zoom-stage.clientHeight/2}
+ $('scale').textContent=W+' × '+H+' · '+Math.round(zoom*100)+'%';draw();
+}
+function draw(){
+ svg.replaceChildren();if(!W||!$('show').checked)return;
+ const m=entry(),scale=plane.getBoundingClientRect().width/W;
+ function el(type,attrs,txt){
+  const node=document.createElementNS(svg.namespaceURI,type);
+  for(const [a,b] of Object.entries(attrs))node.setAttribute(a,b);
+  if(txt)node.textContent=txt;svg.append(node);
+ }
+ function label(x,y,t,color){el('text',{x,y,fill:color,stroke:'#071620','stroke-width':3,'paint-order':'stroke','font-size':15,'font-weight':'bold'},t)}
+ strips(m).forEach((s,j)=>{
+  const points=s.xy_px.map(p=>p.map(v=>(v+.5)*scale)),color=colors[j%3],width=j===k?3:1.7;
+  if(!points.length)return;
+  el('polyline',{points:points.join(' '),fill:'none',stroke:'#071620','stroke-width':width+2});
+  el('polyline',{points:points.join(' '),fill:'none',stroke:color,'stroke-width':width});
+  points.forEach(([x,y],n)=>{
+   el('circle',{cx:x,cy:y,r:j===k?4:2.5,fill:color,stroke:'#071620'});
+   if(!n){label(x+6,y-8,'S'+s.sample,color);return}
+   const [a,b]=points[n-1],angle=Math.atan2(y-b,x-a)*180/Math.PI+90*(m.side||1);
+   el('path',{d:'M0 -1 H17 V-5 L26 0 L17 5 V1 H0 Z',transform:'translate('+(x+a)/2+' '+(y+b)/2+') rotate('+angle+')',fill:color,stroke:'#071620','stroke-width':.9});
+  });
+ });
+ (m.background_px||[]).forEach(([x,y,u,v],n)=>{
+  el('rect',{x:x*scale,y:y*scale,width:(u-x)*scale,height:(v-y)*scale,stroke:'#a7ff8a',fill:'#a7ff8a','fill-opacity':.14,'stroke-width':k<0?3:1.5});
+  label(x*scale,y*scale-4,'B'+(n+1),'#a7ff8a')
+ });
+ if(corner)el('circle',{cx:corner[0]*scale,cy:corner[1]*scale,r:5,fill:'#a7ff8a'});
+}
+function coords(e){
+ const r=svg.getBoundingClientRect();
+ return [Math.max(0,Math.min(W-1,Math.floor((e.clientX-r.left)*W/r.width))),Math.max(0,Math.min(H-1,Math.floor((e.clientY-r.top)*H/r.height)))];
+}
+svg.onmousemove=e=>{$('pos').textContent=coords(e).join(', ')+' px'};
+svg.onclick=e=>{
+ if(!W||!$('show').checked)return;
+ const [x,y]=coords(e);
+ if(k<0){
+  if(!corner){corner=[x,y];sync();return}
+  const [a,b]=corner;
+  if(Math.abs(a-x)<2||Math.abs(b-y)<2)return;
+  corner=null;edit((m,s,p)=>p.push([Math.min(a,x),Math.min(b,y),Math.max(a,x)+1,Math.max(b,y)+1]));
+ }else{
+  if(active(entry()).some(([a,b])=>Math.hypot(x-a,y-b)<2))return;
+  edit((m,s,p)=>p.push([x,y]));
+ }
+};
+$('json').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;e.target.value='';
+ try{
+  const a=JSON.parse((await f.text()).replace(/^\uFEFF/,''));
+  const valid=(p,n)=>Array.isArray(p)&&p.length===n&&p.every(Number.isFinite);
+  if(!Array.isArray(a)||!a.length||!a.every(m=>typeof m.file==='string'&&/\.(?:vsi|tiff?)$/i.test(m.file)&&
+   (!m.background_px||m.background_px.every(p=>valid(p,4)&&p.every(Number.isInteger)))&&
+   (!m.strips||m.strips.every(s=>Number.isInteger(s.sample)&&s.xy_px.every(p=>valid(p,2))&&(!s.flag||typeof s.flag==='string'))))
+   ||new Set(a.map(nameOf)).size!==a.length)throw Error('文件名重复或标注格式有误');
+  if(dirty()&&!confirm('尚有修改没有下载，确定放弃并打开新清单？'))return;
+  if(data.length)pictures.clear();
+  data=a;saved=JSON.stringify(a);undo=[];redo=[];go(0);
+ }catch(err){alert('读取失败，请检查 JSON。'+err.message)}
+};
+$('pics').onchange=e=>{
+ for(const f of e.target.files)if(/_gray\.png$/i.test(f.name))pictures.set(f.name.normalize('NFC'),f);
+ e.target.value='';if(data.length){corner=null;sync();load()}else $('count').textContent='已选 '+pictures.size+' 张';
+};
+$('file').onchange=e=>go(+e.target.value);$('prev').onclick=()=>go(i-1);$('next').onclick=()=>go(i+1);
+$('mode').onchange=e=>{corner=null;k=+e.target.value;sync()};
+$('include').onchange=e=>edit(m=>m.include=e.target.checked);
+$('group').onchange=e=>edit(m=>m.group=+e.target.value);
+$('side').onchange=e=>edit(m=>m.side=+e.target.value);
+$('donor').onchange=e=>edit((m,s)=>s.donor=e.target.value.trim());
+$('flag').onchange=e=>edit((m,s)=>s.flag=e.target.value);
+for(const id of ['limit','thick'])$(id).onchange=e=>{
+ const a=e.target;if(!a.value||!a.checkValidity()){alert(id==='limit'?'请输入 300 至 2000 范围内 10 的倍数。':'请输入正整数。');sync();return}
+ edit((m,s)=>{if(id==='limit')s.limit_um=+a.value;else m.section_um=+a.value});
+};
+$('fit').onclick=()=>resize();$('plus').onclick=()=>resize(zoom*1.5);$('minus').onclick=()=>resize(zoom/1.5);
+$('show').onchange=draw;$('flip').onclick=()=>edit((m,s,p)=>p.reverse());
+$('pop').onclick=()=>{corner=null;edit((m,s,p)=>p.pop())};
+$('clear').onclick=()=>{if(confirm(k<0?'清空本图所有背景框？':'清空该标本的描线？')){corner=null;edit((m,s,p)=>p.length=0)}};
+$('undo').onclick=()=>restore(undo,redo);$('redo').onclick=()=>restore(redo,undo);
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&corner){corner=null;sync()}});
+window.addEventListener('beforeunload',e=>{if(dirty()){e.preventDefault();e.returnValue=''}});
+$('save').onclick=()=>{
+ const warnings=data.flatMap(m=>issues(m).map(t=>m.file+'　'+t));
+ if(!data.some(m=>m.include))warnings.push('尚无纳入的扫描');
+ if(warnings.length&&!confirm('请先补全以下内容再运行分析。仍下载草稿？\n'+warnings.slice(0,8).join('\n')))return;
+ const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+ a.download='manifest_'+(warnings.length?'draft_':'')+new Date().toISOString().replace(/[^0-9]/g,'')+'.json';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ saved=JSON.stringify(data);sync();$('state').textContent='请确认下载已完成';
+};
+</script>
+</body>
+</html>

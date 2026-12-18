@@ -1,0 +1,17 @@
+# Allow only distribution sources. Keep acquisitions and generated output outside this checkout.
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/SKILL.md
+!/agents/
+!/agents/openai.yaml
+!/references/
+!/references/*.md
+!/scripts/
+!/scripts/*.py
+!/scripts/requirements.txt
+!/tests/
+!/tests/*.py
+!/assets/
+!/assets/annotate.html
